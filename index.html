@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JS Generator</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    padding: 20px;
+}
+
+.btn-group {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+button {
+    padding: 18px 36px;
+    font-size: 18px;
+    font-weight: bold;
+    border: none;
+    border-radius: 10px;
+    background: #16a34a;
+    color: white;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+button:hover {
+    background: #15803d;
+}
+
+.btn-auto {
+    background: #2563eb;
+}
+
+.btn-auto:hover {
+    background: #1d4ed8;
+}
+
+.status {
+    margin-top: 16px;
+    font-size: 15px;
+    color: #93c5fd;
+    min-height: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="btn-group">
+    <button onclick="convertClipboardToJS()">
+        Convert Copied Code to JS
+    </button>
+    <button class="btn-auto" onclick="copyAutoJS()">
+        Auto JS
+    </button>
+</div>
+
+<div class="status" id="status">
+    Copy your code, then click the button.
+</div>
+
+<script type="text/plain" id="auto-js-code">(async () => {
+  const devToolsCopy = typeof copy === 'function' ? copy : null;
+  document.getElementById('ebox-auto-hud')?.remove();
+
+  let stopped = false, cancelWait = null, lastCopied = '';
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      stopped = true;
+      cancelWait?.();
+      setStatus('🛑 Stopped (Esc).', '#dc2626');
+    }
+  };
+  document.addEventListener('keydown', onKey);
+
+  const sleep = (ms) => new Promise((r) => {
+    if (stopped) return r();
+    const t = setTimeout(() => { cancelWait = null; r(); }, ms);
+    cancelWait = () => { clearTimeout(t); cancelWait = null; r(); };
+  });
+
+  const waitFor = async (fn, timeout = 8000, interval = 250) => {
+    const end = Date.now() + timeout;
+    while (!stopped && Date.now() < end) {
+      const res = fn();
+      if (res) return res;
+      await sleep(interval);
+    }
+    return null;
+  };
+
+  const clickEl = (el) => el && el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+
+  const el = (tag, css, text = '') => {
+    const node = document.createElement(tag);
+    node.style.cssText = css;
+    if (text) node.innerText = text;
+    return node;
+  };
+
+  const hud = el('div', 'position:fixed;top:14px;right:14px;z-index:999999;width:270px;padding:12px;background:#111827;color:#f9fafb;border-radius:10px;font:13px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);border:1px solid #374151;display:flex;flex-direction:column;gap:8px');
+  hud.id = 'ebox-auto-hud';
+  const titleEl = el('div', 'font-weight:700;color:#93c5fd', 'E-Box Auto (Esc = Stop)');
+  const statusEl = el('div', 'padding:6px 8px;border-radius:6px;background:#1f2937;line-height:1.35', 'Starting...');
+  const copyBtn = el('button', 'display:none;padding:6px;border:1px solid #6b7280;border-radius:6px;font-weight:600;color:#fff;background:#374151;cursor:pointer', '📋 Copy Question / Error');
+  const actionBtn = el('button', 'display:none;padding:8px;border:none;border-radius:6px;font-weight:700;color:#fff;background:#2563eb;cursor:pointer');
+  const skipBtn = el('button', 'display:none;padding:5px;border:1px solid #4b5563;border-radius:6px;color:#d1d5db;background:transparent;cursor:pointer', 'Skip Problem →');
+  hud.append(titleEl, statusEl, copyBtn, actionBtn, skipBtn);
+  document.body.appendChild(hud);
+
+  const setStatus = (msg, bg = '#1f2937') => { statusEl.innerText = msg; statusEl.style.background = bg; console.log(msg); };
+
+  const copyText = async (text) => {
+    lastCopied = text;
+    copyBtn.style.display = 'block';
+    if (devToolsCopy) { try { devToolsCopy(text); return true; } catch {} }
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch { return false; }
+  };
+
+  copyBtn.onclick = async () => {
+    if (lastCopied && await copyText(lastCopied)) {
+      const old = copyBtn.innerText;
+      copyBtn.innerText = '✅ Copied!';
+      setTimeout(() => (copyBtn.innerText = old), 1500);
+    }
+  };
+
+  const waitUser = (label, color) => new Promise((res) => {
+    if (stopped) return res('stop');
+    actionBtn.innerText = label;
+    actionBtn.style.background = color;
+    actionBtn.style.display = skipBtn.style.display = 'block';
+    const done = (v) => {
+      actionBtn.style.display = skipBtn.style.display = 'none';
+      actionBtn.onclick = skipBtn.onclick = cancelWait = null;
+      res(v);
+    };
+    actionBtn.onclick = () => done('go');
+    skipBtn.onclick = () => done('skip');
+    cancelWait = () => done('stop');
+  });
+
+  const openOrCreateMain = async () => {
+    const findMain = () => [...document.querySelectorAll('a.ext_python')].find((a) => a.textContent.trim() === 'Main.py');
+    const open = (f) => { f.click(); f.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })); };
+    let file = await waitFor(findMain, 1500, 200);
+    if (file) { open(file); return setStatus('📂 Opened Main.py'); }
+
+    const root = await waitFor(() => document.querySelector('#project-root'), 5000);
+    if (!root || stopped) return;
+    setStatus('📄 Creating Main.py...');
+    root.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+
+    const newFile = await waitFor(() => [...document.querySelectorAll('.react-contextmenu-item')].find((x) => x.textContent.trim() === 'New File'), 3000);
+    if (!newFile || stopped) return;
+    newFile.click();
+
+    const inp = await waitFor(() => document.querySelector('input[name="fileName"]'), 3000);
+    if (!inp || stopped) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, 'Main.py');
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+
+    const createBtn = await waitFor(() => [...document.querySelectorAll('button.ui.button')].find((b) => b.textContent.trim() === 'Create'), 3000);
+    createBtn?.click();
+
+    file = await waitFor(findMain, 5000);
+    if (file) { open(file); setStatus('✅ Created Main.py', '#166534'); }
+  };
+
+  const copyQuestion = async () => {
+    copyBtn.innerText = '📋 Copy Question';
+    const m = await waitFor(() => document.body.innerText.match(/Problem\s*\n+([\s\S]*?)(?=\n\s*Program\b)/i), 5000);
+    if (!m) return setStatus('⚠️ Question text not found.', '#b45309');
+    const ok = await copyText(m[1].trim());
+    setStatus(ok ? '📋 Question copied! Copy answer & click Paste.' : '⚠️ Blocked — click "Copy Question" above.', ok ? '#166534' : '#b45309');
+  };
+
+  const pasteCode = async () => {
+    let code = '';
+    try { code = await navigator.clipboard.readText(); } catch {
+      setStatus('⚠️ Allow clipboard permission & retry.', '#dc2626');
+      return false;
+    }
+    if (!code.trim()) { setStatus('⚠️ Clipboard is empty!', '#b45309'); return false; }
+
+    const ready = await waitFor(() =>
+      (document.querySelector('.ace_editor') && window.ace) ||
+      window.monaco?.editor ||
+      document.querySelector('.ace_text-input, .inputarea, textarea'), 5000);
+    if (!ready) { setStatus('❌ Editor not found.', '#dc2626'); return false; }
+
+    const aceEl = document.querySelector('.ace_editor');
+    if (aceEl && window.ace) {
+      const ed = window.ace.edit(aceEl);
+      ed.setValue(code, -1); ed.clearSelection();
+    } else if (window.monaco?.editor) {
+      window.monaco.editor.getModels()[0]?.setValue(code);
+    } else {
+      const ta = document.querySelector('.ace_text-input, .inputarea, textarea');
+      ta.focus(); ta.value = code;
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return true;
+  };
+
+  const saveRunStopValidate = async () => {
+    const save = await waitFor(() => document.querySelector('.eboxicon.eboxicon-save'), 5000);
+    if (save && !stopped) { setStatus('💾 Saving...'); clickEl(save); await sleep(500); }
+
+    const run = await waitFor(() => document.querySelector('.eboxicon.eboxicon-execute'), 5000);
+    if (run && !stopped) { setStatus('▶️ Running...'); clickEl(run); await sleep(800); }
+
+    const stop = await waitFor(() => document.querySelector('.stop_execution_btn__3qWZo'), 3000, 200);
+    if (stop && !stopped) { setStatus('⏹️ Stopping run...'); clickEl(stop); await sleep(500); }
+
+    const val = await waitFor(() => document.querySelector('.eboxicon-validate'), 5000);
+    if (val && !stopped) { setStatus('🧪 Validating...'); clickEl(val); await sleep(1000); }
+  };
+
+  const checkResults = async () => {
+    const getSpans = () => [...document.querySelectorAll('td span')].filter((s) => /^(pass|fail)$/i.test(s.textContent.trim()));
+    if (!(await waitFor(() => getSpans().length || null, 15000, 400))) return { status: 'unknown' };
+    await sleep(600);
+    const failed = [], spans = getSpans();
+    let passCount = 0;
+    spans.forEach((s, i) => {
+      if (s.textContent.trim().toLowerCase() === 'fail') {
+        const row = s.closest('tr')?.innerText.replace(/\s+/g, ' ').trim() || `Row ${i + 1}: Fail`;
+        failed.push(`Test Case ${i + 1} [FAIL]: ${row}`);
+      } else passCount++;
+    });
+    return failed.length
+      ? { status: 'fail', passCount, failCount: failed.length, details: failed.join('\n') }
+      : { status: 'pass', passCount };
+  };
+
+  const submitAndNext = async () => {
+    const sub = await waitFor(
+      () => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Submit' && !b.disabled),
+      6000
+    );
+    if (sub && !stopped) {
+      setStatus('📤 Submitting...');
+      clickEl(sub);
+      await sleep(800);
+    }
+
+    const isAccepted = await waitFor(
+      () => Array.from(document.querySelectorAll('p')).some((p) => {
+        const hasText = p.textContent.trim() === 'Your Solution is Accepted.';
+        const hasSpan = p.querySelector('span[class*="accepted_word"]');
+        const isVisible = p.offsetParent !== null;
+        return hasText && hasSpan && isVisible;
+      }),
+      10000,
+      300
+    );
+
+    if (!isAccepted) {
+      setStatus('⚠️ Solution not confirmed as accepted — skipping Next.', '#b45309');
+      return false;
+    }
+
+    setStatus('✅ Solution Accepted!', '#166534');
+
+    const nextBtn = await waitFor(
+      () => Array.from(document.querySelectorAll('button.ui.primary.button'))
+        .find((btn) => btn.textContent.trim() === 'Next' && !btn.disabled),
+      6000
+    );
+    if (nextBtn && !stopped) {
+      setStatus('⏭️ Next problem...');
+      nextBtn.click();
+      await sleep(1000);
+    }
+    return true;
+  };
+
+  const findStart = (list) => {
+    const isAct = (n) => n && (/active|selected|current/i.test(n.className || '') || ['true', 'page'].includes(n.getAttribute('aria-selected') || n.getAttribute('aria-current')));
+    let idx = list.findIndex((p) => isAct(p) || isAct(p.parentElement) || isAct(p.parentElement?.parentElement));
+    if (idx !== -1) return idx;
+    const bgs = list.map((p) => getComputedStyle(p.parentElement || p).backgroundColor);
+    const counts = bgs.reduce((a, c) => ((a[c] = (a[c] || 0) + 1), a), {});
+    idx = bgs.findIndex((c) => counts[c] === 1);
+    return idx !== -1 ? idx : list.findIndex((p) => (p.parentElement?.parentElement || p.parentElement || p).querySelector('.inprogress__3wNBq'));
+  };
+
+  try {
+    const problems = [...document.querySelectorAll('.problem_action__1Ino_')];
+    if (!problems.length) return setStatus('❌ No problems found.', '#dc2626');
+
+    let start = findStart(problems);
+    if (start === -1) {
+      const n = parseInt(prompt(`Enter start problem (1-${problems.length}):`), 10);
+      if (isNaN(n) || n < 1 || n > problems.length) return setStatus('Cancelled.', '#b45309');
+      start = n - 1;
+    }
+
+    for (let i = start; i < problems.length && !stopped; i++) {
+      titleEl.innerText = `E-Box Auto (${i + 1}/${problems.length}) • Esc = Stop`;
+      setStatus(`🔄 Opening problem ${i + 1}/${problems.length}...`);
+      problems[i].click();
+      await sleep(800);
+      if (stopped) break;
+
+      await openOrCreateMain();
+      if (stopped) break;
+      await copyQuestion();
+      if (stopped) break;
+
+      let passed = false, retry = false;
+      while (!passed && !stopped) {
+        const choice = await waitUser(retry ? '🔁 Paste Fix & Re-run' : '📥 Paste Answer & Run', retry ? '#d97706' : '#2563eb');
+        if (choice !== 'go' || stopped) break;
+        if (!(await pasteCode())) continue;
+
+        await saveRunStopValidate();
+        if (stopped) break;
+
+        const res = await checkResults();
+        if (res.status === 'pass') {
+          setStatus(`✅ All ${res.passCount} passed!`, '#166534');
+          passed = true;
+        } else if (res.status === 'fail') {
+          copyBtn.innerText = '📋 Copy Failed Cases';
+          const ok = await copyText(res.details);
+          setStatus(`❌ ${res.failCount} failed, ${res.passCount} passed. ${ok ? 'Copied!' : 'Click copy above.'}`, '#991b1b');
+          retry = true;
+        } else {
+          setStatus('⚠️ No pass/fail detected. Retry or Skip.', '#b45309');
+          retry = true;
+        }
+      }
+
+      if (passed && !stopped) await submitAndNext();
+    }
+    if (!stopped) setStatus('🎉 Finished all remaining problems!', '#166534');
+  } finally {
+    document.removeEventListener('keydown', onKey);
+  }
+})();</script>
+
+<script>
+function escapeTemplateLiteral(str) {
+    return str
+        .replace(/\\/g, "\\\\")
+        .replace(/`/g, "\\`")
+        .replace(/\$\{/g, "\\${");
+}
+
+function fallbackCopy(text) {
+    const temp = document.createElement("textarea");
+    temp.value = text;
+    temp.style.position = "fixed";
+    temp.style.opacity = "0";
+    document.body.appendChild(temp);
+    temp.focus();
+    temp.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(temp);
+    return ok;
+}
+
+async function copyAutoJS() {
+    const status = document.getElementById("status");
+    const code = document.getElementById("auto-js-code").textContent;
+
+    try {
+        try {
+            await navigator.clipboard.writeText(code);
+        } catch {
+            if (!fallbackCopy(code)) {
+                throw new Error("Copy failed");
+            }
+        }
+        status.style.color = "#4ade80";
+        status.textContent = "Auto JS copied! Ready to paste into the console.";
+    } catch {
+        status.style.color = "#f87171";
+        status.textContent = "Failed to copy Auto JS. Check clipboard permissions.";
+    }
+}
+
+async function convertClipboardToJS() {
+    const status = document.getElementById("status");
+
+    try {
+        // 1. Automatically read (Ctrl+V)
+        const source = await navigator.clipboard.readText();
+
+        if (!source.trim()) {
+            status.style.color = "#f87171";
+            status.textContent = "Clipboard is empty! Copy your code first.";
+            return;
+        }
+
+        const escapedCode = escapeTemplateLiteral(source);
+
+        const generated = `(() => {
+  const codeToInsert = \`${escapedCode}\`;
+
+  // 1. Check if E-Box is using Ace Editor (most common in E-Box)
+  const aceEl = document.querySelector('.ace_editor');
+  if (aceEl && window.ace) {
+    const editor = window.ace.edit(aceEl);
+    editor.setValue(codeToInsert, -1); // -1 moves cursor to start
+    editor.clearSelection();
+    console.log('Inserted into Ace Editor');
+    return;
+  }
+
+  // 2. Check if E-Box is using Monaco Editor
+  if (window.monaco && window.monaco.editor) {
+    const models = window.monaco.editor.getModels();
+    if (models.length > 0) {
+      models[0].setValue(codeToInsert);
+      console.log('Inserted into Monaco Editor');
+      return;
+    }
+  }
+
+  // 3. Fallback: Target hidden textarea inside the editor
+  const textarea = document.querySelector('.ace_text-input, .inputarea, textarea');
+  if (textarea) {
+    textarea.focus();
+    textarea.value = codeToInsert;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.dispatchEvent(new Event('change', { bubbles: true }));
+    console.log('Inserted via hidden textarea');
+  } else {
+    console.error('Could not detect editor instance.');
+  }
+})();`;
+
+        // 2. Automatically copy (Ctrl+C)
+        try {
+            await navigator.clipboard.writeText(generated);
+        } catch {
+            if (!fallbackCopy(generated)) {
+                throw new Error("Copy failed");
+            }
+        }
+
+        status.style.color = "#4ade80";
+        status.textContent = "Done! Ready to paste into the console.";
+    } catch (err) {
+        status.style.color = "#f87171";
+        status.textContent = "Clipboard blocked. Open via localhost/HTTPS and click Allow.";
+    }
+}
+</script>
+
+</body>
+</html>
